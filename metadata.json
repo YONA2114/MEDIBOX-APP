@@ -1,0 +1,6 @@
+{
+  "name": "MediBox",
+  "description": "IoT Smart Medication Management and Automated Dispensing System with ESP32, Wi-Fi and BLE",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

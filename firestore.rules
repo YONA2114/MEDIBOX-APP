@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Core session verification helper
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Core patient data ownership check
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Granular Caregiver authorization check based on caregiver_access records
+    function isCaregiver(patientId, requiredPermission) {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/caregiver_access/$(patientId + "_" + request.auth.token.email)) &&
+        get(/databases/$(database)/documents/caregiver_access/$(patientId + "_" + request.auth.token.email)).data[requiredPermission] == true;
+    }
+
+    // 1. Medicines (Prescription logs)
+    match /medicines/{medicineId} {
+      allow read: if isOwner(resource.data.userId) || isCaregiver(resource.data.userId, "viewMedication");
+      allow create: if isOwner(request.resource.data.userId);
+      allow update, delete: if isOwner(resource.data.userId) || isCaregiver(resource.data.userId, "editMedication");
+    }
+
+    // 2. Medication Events (Immutable medication history logs / non-editable audit trails)
+    match /medication_events/{eventId} {
+      allow read: if isOwner(resource.data.userId) || isCaregiver(resource.data.userId, "viewAdherence");
+      allow create: if isOwner(request.resource.data.userId);
+      
+      // Enforces strict non-editable compliance policy — records cannot be updated or deleted
+      allow update, delete: if false;
+    }
+
+    // 3. Caregiver Access Permissions (Granular caregiver mappings managed by patient)
+    match /caregiver_access/{accessId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.patientId || request.auth.token.email == resource.data.caregiverEmail);
+      allow create, update, delete: if isAuthenticated() && request.auth.uid == request.resource.data.patientId;
+    }
+
+    // --- Legacy backwards compatibility collection routes ---
+    match /medication_logs/{logId} {
+      allow read: if isOwner(resource.data.userId) || isCaregiver(resource.data.userId, "viewAdherence");
+      allow create: if isOwner(request.resource.data.userId);
+      allow update, delete: if false;
+    }
+
+    match /caregiver_permissions/{permissionId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.patientId || request.auth.token.email == resource.data.caregiverEmail);
+      allow create, update, delete: if isAuthenticated() && request.auth.uid == request.resource.data.patientId;
+    }
+  }
+}
